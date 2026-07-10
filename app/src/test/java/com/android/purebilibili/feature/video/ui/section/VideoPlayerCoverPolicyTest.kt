@@ -1,0 +1,267 @@
+package com.android.purebilibili.feature.video.ui.section
+
+import com.android.purebilibili.core.ui.transition.VideoSharedTransitionTargetMode
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class VideoPlayerCoverPolicyTest {
+
+    @Test
+    fun verticalVideo_fillsPlayerViewportDuringCoverPhase() {
+        assertTrue(
+            shouldFillPlayerViewportForManualStartCover(
+                shouldKeepCoverForManualStart = false,
+                forceCoverDuringReturnAnimation = false,
+                isVerticalVideo = true
+            )
+        )
+    }
+
+    @Test
+    fun returnCoverSharedBounds_doesNotForceViewportFill() {
+        assertFalse(
+            shouldFillPlayerViewportForManualStartCover(
+                shouldKeepCoverForManualStart = true,
+                forceCoverDuringReturnAnimation = true,
+                isVerticalVideo = true
+            )
+        )
+    }
+
+    @Test
+    fun horizontalManualStartCover_keepsInlineCoverContainer() {
+        assertFalse(
+            shouldFillPlayerViewportForManualStartCover(
+                shouldKeepCoverForManualStart = true,
+                forceCoverDuringReturnAnimation = false,
+                isVerticalVideo = false
+            )
+        )
+    }
+
+    @Test
+    fun verticalManualStartCover_canFillViewport() {
+        assertTrue(
+            shouldFillPlayerViewportForManualStartCover(
+                shouldKeepCoverForManualStart = true,
+                forceCoverDuringReturnAnimation = false,
+                isVerticalVideo = true
+            )
+        )
+    }
+
+    @Test
+    fun manualStartCover_staysVisibleForSavedProgressBeforeUserPlay() {
+        assertTrue(
+            shouldKeepCoverForManualStart(
+                playWhenReady = false,
+                currentPositionMs = 98_000L,
+                autoPlayEnabled = false,
+                hasManualStartPlaybackIntent = false
+            )
+        )
+    }
+
+    @Test
+    fun manualStartCover_staysVisibleBeforeLoadResetsFreshPlayerFlag() {
+        assertTrue(
+            shouldKeepCoverForManualStart(
+                playWhenReady = true,
+                currentPositionMs = 0L,
+                autoPlayEnabled = false,
+                hasManualStartPlaybackIntent = false
+            )
+        )
+    }
+
+    @Test
+    fun manualStartCover_hidesAfterUserPlayIntentEvenWithSavedProgress() {
+        assertFalse(
+            shouldKeepCoverForManualStart(
+                playWhenReady = false,
+                currentPositionMs = 98_000L,
+                autoPlayEnabled = false,
+                hasManualStartPlaybackIntent = true
+            )
+        )
+    }
+
+    @Test
+    fun manualStartCover_hidesWhenAutoPlayOverrideStartsPlayback() {
+        assertFalse(
+            shouldKeepCoverForManualStart(
+                playWhenReady = true,
+                currentPositionMs = 0L,
+                autoPlayEnabled = false,
+                hasManualStartPlaybackIntent = true
+            )
+        )
+    }
+
+    @Test
+    fun horizontalManualStartCover_usesCoverSharedBoundsWithoutViewportFill() {
+        val spec = resolveVideoPlayerEntryPresentationSpec(
+            shouldKeepCoverForManualStart = true,
+            forceCoverDuringReturnAnimation = false,
+            isVerticalVideo = false,
+            targetMode = VideoSharedTransitionTargetMode.InlineCover
+        )
+
+        assertTrue(spec.coverUsesSharedBounds)
+        assertFalse(spec.fillCoverViewport)
+        assertTrue(spec.showManualStartPlayButton)
+        assertTrue(spec.enableManualStartCoverOverlay)
+        assertEquals(VideoPlayerCoverContentScaleMode.Crop, spec.coverContentScaleMode)
+    }
+
+    @Test
+    fun verticalManualStartCover_usesViewportFillAndFitContentScale() {
+        val spec = resolveVideoPlayerEntryPresentationSpec(
+            shouldKeepCoverForManualStart = true,
+            forceCoverDuringReturnAnimation = false,
+            isVerticalVideo = true,
+            targetMode = VideoSharedTransitionTargetMode.PortraitFullscreen
+        )
+
+        assertTrue(spec.coverUsesSharedBounds)
+        assertTrue(spec.fillCoverViewport)
+        assertTrue(spec.showManualStartPlayButton)
+        assertEquals(VideoPlayerCoverContentScaleMode.Fit, spec.coverContentScaleMode)
+    }
+
+    @Test
+    fun autoPlaybackCover_doesNotStealSharedBoundsFromPlayerContainer() {
+        val spec = resolveVideoPlayerEntryPresentationSpec(
+            shouldKeepCoverForManualStart = false,
+            forceCoverDuringReturnAnimation = false,
+            isVerticalVideo = false,
+            targetMode = VideoSharedTransitionTargetMode.InlinePlayer
+        )
+
+        assertFalse(spec.coverUsesSharedBounds)
+        assertFalse(spec.fillCoverViewport)
+        assertFalse(spec.showManualStartPlayButton)
+        assertFalse(spec.enableManualStartCoverOverlay)
+    }
+
+    @Test
+    fun forcedReturnCoverSharedBounds_keepsHomeCoverKeyMatchedDuringReturn() {
+        // 返回阶段播放器容器会让出 sharedBounds，强制封面必须承接同一个 cover key。
+        assertTrue(
+            shouldEnableForcedReturnCoverSharedBounds(
+                forceCoverDuringReturnAnimation = true,
+                transitionEnabled = true,
+                hasSharedTransitionScope = true,
+                hasAnimatedVisibilityScope = true,
+                sourceRoute = com.android.purebilibili.navigation.ScreenRoutes.Home.route
+            )
+        )
+        assertTrue(
+            shouldEnableForcedReturnCoverSharedBounds(
+                forceCoverDuringReturnAnimation = true,
+                transitionEnabled = true,
+                hasSharedTransitionScope = true,
+                hasAnimatedVisibilityScope = true,
+                sourceRoute = "${com.android.purebilibili.navigation.ScreenRoutes.Home.route}?from=tab"
+            )
+        )
+    }
+
+    @Test
+    fun forcedReturnCoverSharedBounds_stillActiveForNonHomeCardReturnTargets() {
+        listOf("dynamic", "search", "history", "favorite", "watch_later", "partition").forEach { route ->
+            assertTrue(
+                shouldEnableForcedReturnCoverSharedBounds(
+                    forceCoverDuringReturnAnimation = true,
+                    transitionEnabled = true,
+                    hasSharedTransitionScope = true,
+                    hasAnimatedVisibilityScope = true,
+                    sourceRoute = route
+                ),
+                "expected forced cover sharedBounds to remain enabled for sourceRoute=$route"
+            )
+        }
+        assertTrue(shouldUseReturnLandingMotionForForcedReturnCover(true))
+        assertFalse(shouldUseReturnLandingMotionForForcedReturnCover(false))
+    }
+
+    @Test
+    fun coverFirstOverlaySharedBounds_usesSameCardRouteGuardAsReturn() {
+        assertTrue(
+            shouldEnableCoverOverlaySharedBounds(
+                useCoverOverlaySharedBounds = true,
+                transitionEnabled = true,
+                hasSharedTransitionScope = true,
+                hasAnimatedVisibilityScope = true,
+                sourceRoute = "partition"
+            )
+        )
+        assertFalse(
+            shouldEnableCoverOverlaySharedBounds(
+                useCoverOverlaySharedBounds = true,
+                transitionEnabled = true,
+                hasSharedTransitionScope = true,
+                hasAnimatedVisibilityScope = true,
+                sourceRoute = "settings"
+            )
+        )
+    }
+
+    @Test
+    fun forcedReturnCoverSourceRoute_keepsEveryVideoCardReturnTargetRoute() {
+        listOf(
+            "home",
+            "dynamic",
+            "search",
+            "history",
+            "favorite",
+            "watch_later",
+            "partition",
+            "dynamic_detail/123",
+            "category/1",
+            "season_series_detail/series/1/2/title/owner",
+            "space/123"
+        ).forEach { route ->
+            assertTrue(resolveForcedReturnCoverSharedElementSourceRoute(route) == route)
+            assertTrue(resolveForcedReturnCoverSharedElementSourceRoute("$route?from=tab") == route)
+        }
+        assertTrue(resolveForcedReturnCoverSharedElementSourceRoute("settings") == null)
+    }
+
+    @Test
+    fun detailReturnCoverCrossfade_skipsCoverFirstProfile() {
+        assertFalse(
+            com.android.purebilibili.core.ui.transition.shouldUseDetailReturnCoverCrossfade(
+                isLeaving = true,
+                playbackIntent = com.android.purebilibili.core.ui.transition.VideoSharedTransitionPlaybackIntent.CoverFirst
+            )
+        )
+        assertFalse(
+            com.android.purebilibili.core.ui.transition.shouldFadePlayerSurfaceOnDetailReturn(
+                isLeaving = true,
+                playbackIntent = com.android.purebilibili.core.ui.transition.VideoSharedTransitionPlaybackIntent.CoverFirst
+            )
+        )
+    }
+
+    @Test
+    fun detailReturnCoverUsesSingleAlphaTimelineWithoutCoilCrossfade() {
+        val source = File("src/main/java/com/android/purebilibili/feature/video/screen/VideoDetailScreen.kt")
+            .readText()
+        val playerContentBlock = source
+            .substringAfter(".clipToBounds()")
+            .substringBefore("PortraitInlineVideoPlayerHost(")
+        val returnCoverBlock = source
+            .substringAfter("if (crossfadeCoverUrl.isNotBlank()) {")
+            .substringBefore("contentScale = ContentScale.Crop")
+
+        assertTrue(playerContentBlock.contains("if (crossfadeCoverUrl.isNotBlank())"))
+        assertFalse(playerContentBlock.contains("if (isLeaving"))
+        assertTrue(returnCoverBlock.contains(".crossfade(false)"))
+        assertTrue(returnCoverBlock.contains(".graphicsLayer { alpha = coverCrossfadeAlpha.value }"))
+        assertFalse(returnCoverBlock.contains(".alpha(coverCrossfadeAlpha)"))
+    }
+}
